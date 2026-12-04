@@ -261,3 +261,15 @@ fn mask_from_luma() {
     let expected = Mask::load_png("tests/images/mask/mask-from-luma.png").unwrap();
     assert_eq!(mask, expected);
 }
+
+#[test]
+fn luminance_mask_rounds_premultiplied_coverage() {
+    let mut pixmap = Pixmap::new(1, 1).unwrap();
+    pixmap.fill(tiny_skia::Color::from_rgba8(255, 0, 0, 64));
+    let mask = Mask::from_pixmap(pixmap.as_ref(), MaskType::Luminance);
+    assert_eq!(mask.data(), &[14]);
+
+    pixmap.fill(tiny_skia::Color::from_rgba8(0, 0, 1, 255));
+    let mask = Mask::from_pixmap(pixmap.as_ref(), MaskType::Luminance);
+    assert_eq!(mask.data(), &[0]);
+}
