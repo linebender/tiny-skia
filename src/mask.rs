@@ -3,9 +3,6 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
-#[cfg(all(not(feature = "std"), feature = "no-std-float"))]
-use tiny_skia_path::NoStdFloat;
-
 use alloc::vec;
 use alloc::vec::Vec;
 
@@ -70,21 +67,12 @@ impl Mask {
             }
             MaskType::Luminance => {
                 for (p, ma) in pixmap.pixels().iter().zip(mask.data.as_mut_slice()) {
-                    // Normalize.
-                    let mut r = f32::from(p.red()) / 255.0;
-                    let mut g = f32::from(p.green()) / 255.0;
-                    let mut b = f32::from(p.blue()) / 255.0;
-                    let a = f32::from(p.alpha()) / 255.0;
-
-                    // Demultiply.
-                    if p.alpha() != 0 {
-                        r /= a;
-                        g /= a;
-                        b /= a;
-                    }
-
-                    let luma = r * 0.2126 + g * 0.7152 + b * 0.0722;
-                    *ma = ((luma * a) * 255.0).clamp(0.0, 255.0).ceil() as u8;
+                    // The stored channels already include alpha, so keep it
+                    // in the luminance calculation and round only once.
+                    let luma = 2126 * u32::from(p.red())
+                        + 7152 * u32::from(p.green())
+                        + 722 * u32::from(p.blue());
+                    *ma = ((luma + 5000) / 10000) as u8;
                 }
             }
         }
