@@ -659,4 +659,54 @@ mod blend_tests {
     test_blend_highp!(saturation_highp,       BlendMode::Saturation,           59, 126, 140, 239);
     test_blend_highp!(color_highp,            BlendMode::Color,               139, 100,  60, 239);
     test_blend_highp!(luminosity_highp,       BlendMode::Luminosity,          100, 149, 157, 239);
+
+    #[test]
+    fn overlay_and_hard_light_lowp_no_debug_overflow() {
+        let cases = [
+            // `2 * s * d` overflows u16 in the discarded branch.
+            (
+                Color::from_rgba8(255, 255, 255, 255),
+                Color::from_rgba8(255, 255, 255, 255),
+                PremultipliedColorU8::from_rgba(255, 255, 255, 255).unwrap(),
+            ),
+            // `2 * (sa - s) * (da - d)` overflows u16 in the discarded branch.
+            (
+                Color::from_rgba8(0, 0, 0, 255),
+                Color::from_rgba8(0, 0, 0, 255),
+                PremultipliedColorU8::from_rgba(0, 0, 0, 255).unwrap(),
+            ),
+            // `sa * da - 2 * (sa - s) * (da - d)` underflows u16 in the discarded branch.
+            (
+                Color::from_rgba8(0, 0, 0, 180),
+                Color::from_rgba8(0, 0, 0, 180),
+                PremultipliedColorU8::from_rgba(0, 0, 0, 233).unwrap(),
+            ),
+        ];
+
+        for mode in [BlendMode::Overlay, BlendMode::HardLight] {
+            for (src, dst, expected) in cases {
+                let mut pixmap = Pixmap::new(1, 1).unwrap();
+                pixmap.fill(dst);
+
+                let pixmap_src = PixmapRef::from_bytes(&[0, 0, 0, 0], 1, 1).unwrap();
+                let mut p = RasterPipelineBuilder::new();
+                p.set_force_hq_pipeline(false);
+                p.push_uniform_color(src.premultiply());
+                p.push(Stage::LoadDestination);
+                p.push(mode.to_stage().unwrap());
+                p.push(Stage::Store);
+                let mut p = p.compile();
+                let rect = pixmap.size().to_screen_int_rect(0, 0);
+                p.run(
+                    &rect,
+                    AAMaskCtx::default(),
+                    MaskCtx::default(),
+                    pixmap_src,
+                    &mut pixmap.as_mut().as_subpixmap(),
+                );
+
+                assert_eq!(pixmap.as_ref().pixel(0, 0).unwrap(), expected);
+            }
+        }
+    }
 }
