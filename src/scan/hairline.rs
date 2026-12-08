@@ -41,6 +41,14 @@ fn hair_line_rgn(points: &[Point], clip: Option<&ScreenIntRect>, blitter: &mut d
     let fixed_bounds = Rect::from_ltrb(-max, -max, max, max).unwrap();
 
     let clip_bounds = clip.map(|c| c.to_rect());
+    // Precision/rounding during clipping and fixed-point stepping can push a pixel
+    // onto the right or bottom clip boundary (or slightly beyond), which would write
+    // into the next row or panic out of bounds. Guard every blit against the clip rect.
+    let (min_x, min_y, max_x, max_y) = if let Some(clip) = clip {
+        (clip.left(), clip.top(), clip.right(), clip.bottom())
+    } else {
+        (0, 0, u32::MAX, u32::MAX)
+    };
 
     for i in 0..points.len() - 1 {
         let mut pts = [Point::zero(); 2];
@@ -92,21 +100,15 @@ fn hair_line_rgn(points: &[Point], clip: Option<&ScreenIntRect>, blitter: &mut d
             #[allow(clippy::precedence)]
             let mut start_y = fdot6::to_fdot16(y0) + (slope * ((32 - x0) & 63) >> 6);
 
-            // In some cases, probably due to precision/rounding issues,
-            // `start_y` can become equal to the image height,
-            // which will lead to panic, because we would be accessing pixels outside
-            // the current memory buffer.
-            // This is tiny-skia specific issue. Skia handles this part differently.
-            let max_y = if let Some(clip_bounds) = clip_bounds {
-                fdot16::from_f32(clip_bounds.bottom())
-            } else {
-                i32::MAX
-            };
-
             debug_assert!(ix0 < ix1);
             loop {
-                if ix0 >= 0 && start_y >= 0 && start_y < max_y {
-                    blitter.blit_h(ix0 as u32, (start_y >> 16) as u32, LENGTH_U32_ONE);
+                let y = start_y >> 16;
+                if ix0 >= 0 && y >= 0 {
+                    let x = ix0 as u32;
+                    let y = y as u32;
+                    if x >= min_x && x < max_x && y >= min_y && y < max_y {
+                        blitter.blit_h(x, y, LENGTH_U32_ONE);
+                    }
                 }
 
                 start_y += slope;
@@ -137,8 +139,13 @@ fn hair_line_rgn(points: &[Point], clip: Option<&ScreenIntRect>, blitter: &mut d
 
             debug_assert!(iy0 < iy1);
             loop {
-                if start_x >= 0 && iy0 >= 0 {
-                    blitter.blit_h((start_x >> 16) as u32, iy0 as u32, LENGTH_U32_ONE);
+                let x = start_x >> 16;
+                if x >= 0 && iy0 >= 0 {
+                    let x = x as u32;
+                    let y = iy0 as u32;
+                    if x >= min_x && x < max_x && y >= min_y && y < max_y {
+                        blitter.blit_h(x, y, LENGTH_U32_ONE);
+                    }
                 }
 
                 start_x += slope;
