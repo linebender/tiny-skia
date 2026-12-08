@@ -255,3 +255,78 @@ fn clipped_circle_aa() {
     let expected = Pixmap::load_png("tests/images/hairline/clipped-circle-aa.png").unwrap();
     assert_eq!(pixmap, expected);
 }
+
+#[test]
+fn full_width_rect_no_aa() {
+    let mut pixmap = Pixmap::new(100, 100).unwrap();
+
+    let mut pb = PathBuilder::new();
+    pb.push_rect(Rect::from_xywh(0.0, 0.0, 100.0, 100.0).unwrap());
+    let path = pb.finish().unwrap();
+
+    let mut paint = Paint::default();
+    paint.set_color_rgba8(50, 127, 150, 255);
+    paint.anti_alias = false;
+
+    let stroke = Stroke {
+        width: 0.0,
+        ..Default::default()
+    };
+
+    pixmap.stroke_path(&path, &paint, &stroke, Transform::identity(), None);
+
+    let expected_px = PremultipliedColorU8::from_rgba(50, 127, 150, 255).unwrap();
+    // Top and left edges are inside [0, 100); right (x=100) and bottom (y=100) are clipped out.
+    for x in 0..100 {
+        assert_eq!(pixmap.pixel(x, 0).unwrap(), expected_px);
+    }
+    for y in 0..100 {
+        assert_eq!(pixmap.pixel(0, y).unwrap(), expected_px);
+    }
+    for y in 1..100 {
+        for x in 1..100 {
+            assert_eq!(
+                pixmap.pixel(x, y).unwrap(),
+                PremultipliedColorU8::TRANSPARENT
+            );
+        }
+    }
+}
+
+#[test]
+fn right_edge_vline_no_aa_does_not_wrap() {
+    // A vertical hairline at x == width must be clipped rather than wrapping onto x == 0 of the next row.
+    let pixmap = draw_line(100.0, 10.0, 100.0, 50.0, false, 0.0, LineCap::Butt);
+    assert!(pixmap
+        .pixels()
+        .iter()
+        .all(|&p| p == PremultipliedColorU8::TRANSPARENT));
+}
+
+#[test]
+fn steep_clipped_vline_no_aa() {
+    let mut pixmap = Pixmap::new(5000, 4).unwrap();
+
+    let mut pb = PathBuilder::new();
+    pb.move_to(0.0, 0.0);
+    pb.line_to(10.0, 10.0);
+    let path = pb.finish().unwrap();
+
+    let mut paint = Paint::default();
+    paint.set_color_rgba8(50, 127, 150, 200);
+    paint.anti_alias = false;
+
+    let stroke = Stroke {
+        width: 0.0,
+        line_cap: LineCap::Round,
+        ..Default::default()
+    };
+
+    pixmap.stroke_path(
+        &path,
+        &paint,
+        &stroke,
+        Transform::from_scale(1.0e-5, 1.0e5),
+        None,
+    );
+}
