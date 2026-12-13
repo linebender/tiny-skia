@@ -30,13 +30,19 @@ pub fn fill_path(
     clip: &ScreenIntRect,
     blitter: &mut dyn Blitter,
 ) {
+    // Only the part of the path inside the clip is drawn, so clamp the bounds to the clip.
+    // Otherwise a path wider or taller than `i32::MAX` gives a rect that ends before the path does.
+    // The extra pixel keeps a path that crosses the clip from looking contained in it.
+    let bounds = path.bounds();
+    let clip_bounds = clip.to_rect();
+
     // Unlike `path.bounds.to_rect()?.round_out()`,
     // this method rounds out first and then converts into a Rect.
     let ir = Rect::from_ltrb(
-        path.bounds().left().floor(),
-        path.bounds().top().floor(),
-        path.bounds().right().ceil(),
-        path.bounds().bottom().ceil(),
+        bounds.left().floor().max(clip_bounds.left() - 1.0),
+        bounds.top().floor().max(clip_bounds.top() - 1.0),
+        bounds.right().ceil().min(clip_bounds.right() + 1.0),
+        bounds.bottom().ceil().min(clip_bounds.bottom() + 1.0),
     )
     .and_then(|r| r.round_out());
     let ir = match ir {

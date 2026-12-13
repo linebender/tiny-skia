@@ -565,6 +565,36 @@ fn aa_endless_loop() {
 }
 
 #[test]
+fn huge_rect_aa() {
+    let mut paint = Paint::default();
+    paint.set_color_rgba8(50, 127, 150, 200);
+    paint.anti_alias = true;
+
+    let fill = |rect: Rect| {
+        let mut pixmap = Pixmap::new(200, 200).unwrap();
+        let path = PathBuilder::from_rect(rect);
+        pixmap.fill_path(&path, &paint, FillRule::Winding, Transform::identity(), None);
+        pixmap
+    };
+
+    // These rects are wider or taller than `i32::MAX` and do not fit into an `IntRect`.
+    // The fill must draw the part inside the pixmap and must not panic.
+    for size in [1e10, 1e20, 1e30] {
+        let huge = Rect::from_ltrb(-size, -size, size, size).unwrap();
+        let expected = fill(Rect::from_ltrb(0.0, 0.0, 200.0, 200.0).unwrap());
+        assert_eq!(fill(huge), expected);
+
+        let huge = Rect::from_ltrb(-size, 50.0, size, 100.0).unwrap();
+        let expected = fill(Rect::from_ltrb(0.0, 50.0, 200.0, 100.0).unwrap());
+        assert_eq!(fill(huge), expected);
+
+        let huge = Rect::from_ltrb(50.0, -size, 100.0, size).unwrap();
+        let expected = fill(Rect::from_ltrb(50.0, 0.0, 100.0, 200.0).unwrap());
+        assert_eq!(fill(huge), expected);
+    }
+}
+
+#[test]
 fn clear_aa() {
     // Make sure that Clear with AA doesn't fallback to memset.
     let mut paint = Paint::default();
