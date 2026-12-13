@@ -125,6 +125,20 @@ fn clip_vline_right_aa() {
     assert_eq!(draw_line(100.0, -1.0, 100.0, 101.0, true, 1.0, LineCap::Butt), expected);
 }
 
+// A line that enters through the top edge must not be shifted down inside the pixmap.
+#[test]
+fn clip_horish_top_aa() {
+    let expected = Pixmap::load_png("tests/images/hairline/clip-horish-top-aa.png").unwrap();
+    assert_eq!(draw_line(10.0, -3.0, 90.0, 20.0, true, 0.5, LineCap::Butt), expected);
+}
+
+// A line that enters through the left edge must not be shifted right inside the pixmap.
+#[test]
+fn clip_vertish_left_aa() {
+    let expected = Pixmap::load_png("tests/images/hairline/clip-vertish-left-aa.png").unwrap();
+    assert_eq!(draw_line(-3.0, 10.0, 20.0, 90.0, true, 0.5, LineCap::Butt), expected);
+}
+
 fn draw_quad(anti_alias: bool, width: f32, line_cap: LineCap) -> Pixmap {
     let mut pixmap = Pixmap::new(200, 100).unwrap();
 
@@ -254,4 +268,24 @@ fn clipped_circle_aa() {
 
     let expected = Pixmap::load_png("tests/images/hairline/clipped-circle-aa.png").unwrap();
     assert_eq!(pixmap, expected);
+}
+
+// A line that lies above the pixmap, or left of it, must not be moved into it.
+#[test]
+fn line_outside_top_left_aa() {
+    let lines = [
+        // Mostly horizontal, in the pixel row just above the pixmap.
+        (10.0, -0.875, 90.0, -0.625),
+        // Mostly horizontal, further above the pixmap.
+        (10.0, -1.375, 90.0, -1.125),
+        // Mostly vertical, in the pixel column just left of the pixmap.
+        (-0.875, 10.0, -0.625, 90.0),
+        // Vertical, in the pixel column just left of the pixmap.
+        (-0.75, 10.0, -0.75, 90.0),
+    ];
+
+    for (x0, y0, x1, y1) in lines {
+        let pixmap = draw_line(x0, y0, x1, y1, true, 0.5, LineCap::Butt);
+        assert_eq!(pixmap, Pixmap::new(100, 100).unwrap(), "{:?}", (x0, y0, x1, y1));
+    }
 }

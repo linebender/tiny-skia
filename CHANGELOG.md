@@ -5,6 +5,9 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/)
 and this project adheres to [Semantic Versioning](http://semver.org/).
 
 ## [Unreleased]
+### Fixed
+- Anti-aliased hairlines above or to the left of a pixmap are no longer drawn inside it,
+  and a hairline that enters a pixmap through its top or left edge is no longer shifted.
 
 ## [0.12.0] - 2026-02-02
 ### Fixed
