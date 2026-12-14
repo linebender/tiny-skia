@@ -307,20 +307,22 @@ fn invert(ts: &Transform) -> Option<Transform> {
     debug_assert!(!ts.is_identity());
 
     if ts.is_scale_translate() {
-        if ts.has_scale() {
+        let inv_ts = if ts.has_scale() {
+            if ts.sx == 0.0 || ts.sy == 0.0 {
+                return None;
+            }
             let inv_x = ts.sx.invert();
             let inv_y = ts.sy.invert();
-            Some(Transform::from_row(
-                inv_x,
-                0.0,
-                0.0,
-                inv_y,
-                -ts.tx * inv_x,
-                -ts.ty * inv_y,
-            ))
+            Transform::from_row(inv_x, 0.0, 0.0, inv_y, -ts.tx * inv_x, -ts.ty * inv_y)
         } else {
             // translate only
-            Some(Transform::from_translate(-ts.tx, -ts.ty))
+            Transform::from_translate(-ts.tx, -ts.ty)
+        };
+
+        if inv_ts.is_finite() {
+            Some(inv_ts)
+        } else {
+            None
         }
     } else {
         let inv_det = inv_determinant(ts)?;
@@ -493,5 +495,24 @@ mod tests {
         let mut ts = Transform::from_row(1.2, 3.4, -5.6, -7.8, 1.2, 3.4);
         ts = ts.post_scale(2.0, -4.0);
         assert_eq!(ts, Transform::from_row(2.4, -13.6, -11.2, 31.2, 2.4, -13.6));
+    }
+
+    #[test]
+    fn invert_singular_and_non_finite_scale_translate() {
+        assert_eq!(Transform::from_scale(0.0, 1.0).invert(), None);
+        assert_eq!(Transform::from_scale(1.0, 0.0).invert(), None);
+        assert_eq!(Transform::from_scale(0.0, 0.0).invert(), None);
+        assert_eq!(
+            Transform::from_row(0.0, 0.0, 0.0, 2.0, 10.0, 20.0).invert(),
+            None
+        );
+        assert_eq!(Transform::from_scale(f32::from_bits(1), 1.0).invert(), None);
+        assert_eq!(Transform::from_translate(f32::INFINITY, 0.0).invert(), None);
+
+        let ts = Transform::from_row(2.0, 0.0, 0.0, 4.0, 10.0, -8.0);
+        assert_eq!(
+            ts.invert(),
+            Some(Transform::from_row(0.5, 0.0, 0.0, 0.25, -5.0, 2.0))
+        );
     }
 }
