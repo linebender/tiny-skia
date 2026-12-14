@@ -86,7 +86,7 @@ impl Default for Paint<'_> {
     }
 }
 
-impl Paint<'_> {
+impl<'a> Paint<'a> {
     /// Sets a paint source to a solid color.
     pub fn set_color(&mut self, color: Color) {
         self.shader = Shader::SolidColor(color);
@@ -97,6 +97,18 @@ impl Paint<'_> {
     /// `self.shader = Shader::SolidColor(Color::from_rgba8(50, 127, 150, 200));` shorthand.
     pub fn set_color_rgba8(&mut self, r: u8, g: u8, b: u8, a: u8) {
         self.set_color(Color::from_rgba8(r, g, b, a))
+    }
+
+    /// This paint sampling `level`, from `minified_level`, in place of its
+    /// pattern's pixmap.
+    fn with_level<'l>(&self, level: &'l (Pixmap, Transform)) -> Option<Paint<'l>>
+    where
+        'a: 'l,
+    {
+        let shader = self.shader.with_level(level)?;
+        let mut paint: Paint<'l> = self.clone();
+        paint.shader = shader;
+        Some(paint)
     }
 
     /// Checks that the paint source is a solid color.
@@ -193,6 +205,10 @@ impl PixmapMut<'_> {
         if transform.is_identity() && !DrawTiler::required(self.width(), self.height()) {
             // TODO: ignore rects outside the pixmap
 
+            let level = minified_level(paint, rect, self.size());
+            let level_paint = level.as_ref().and_then(|l| paint.with_level(l));
+            let paint = level_paint.as_ref().unwrap_or(paint);
+
             let clip = self.size().to_screen_int_rect(0, 0);
 
             let mask = mask.map(|mask| mask.as_submask());
@@ -238,6 +254,11 @@ impl PixmapMut<'_> {
             }
 
             // TODO: ignore paths outside the pixmap
+
+            // Resampled once for the whole path, not per tile.
+            let level = minified_level(paint, path_bounds, self.size());
+            let level_paint = level.as_ref().and_then(|l| paint.with_level(l));
+            let paint = level_paint.as_ref().unwrap_or(paint);
 
             if let Some(tiler) = DrawTiler::new(self.width(), self.height()) {
                 let mut path = path.clone(); // TODO: avoid cloning
@@ -369,20 +390,30 @@ impl PixmapMut<'_> {
                 paint.shader.apply_opacity(new_alpha as f32 / 255.0);
             }
 
+            // Draw in device space from here on.
+            let device_path;
+            let path = if transform.is_identity() {
+                path
+            } else {
+                paint.shader.transform(transform);
+                device_path = match path.clone().transform(transform) {
+                    Some(v) => v,
+                    None => {
+                        log::warn!("path transformation failed");
+                        return;
+                    }
+                };
+                &device_path
+            };
+
+            // Resampled once for the whole path, not per tile.
+            let level = minified_level(&paint, path.bounds(), self.size());
+            let level_paint = level.as_ref().and_then(|l| paint.with_level(l));
+            let paint = level_paint.as_ref().unwrap_or(&paint);
+
             if let Some(tiler) = DrawTiler::new(self.width(), self.height()) {
                 let mut path = path.clone(); // TODO: avoid cloning
                 let mut paint = paint.clone();
-
-                if !transform.is_identity() {
-                    paint.shader.transform(transform);
-                    path = match path.transform(transform) {
-                        Some(v) => v,
-                        None => {
-                            log::warn!("path transformation failed");
-                            return;
-                        }
-                    };
-                }
 
                 for tile in tiler {
                     let ts = Transform::from_translate(-(tile.x() as f32), -(tile.y() as f32));
@@ -416,22 +447,7 @@ impl PixmapMut<'_> {
             } else {
                 let subpix = &mut self.as_subpixmap();
                 let submask = mask.map(|mask| mask.as_submask());
-                if !transform.is_identity() {
-                    paint.shader.transform(transform);
-
-                    // TODO: avoid clone
-                    let path = match path.clone().transform(transform) {
-                        Some(v) => v,
-                        None => {
-                            log::warn!("path transformation failed");
-                            return;
-                        }
-                    };
-
-                    Self::stroke_hairline(&path, &paint, stroke.line_cap, submask, subpix);
-                } else {
-                    Self::stroke_hairline(path, &paint, stroke.line_cap, submask, subpix);
-                }
+                Self::stroke_hairline(path, paint, stroke.line_cap, submask, subpix);
             }
         } else {
             let path = match path.stroke(stroke, res_scale) {
@@ -539,6 +555,18 @@ impl PixmapMut<'_> {
             &mut self.as_subpixmap(),
         );
     }
+}
+
+/// Resamples `paint`'s pattern if it is drawn minified, for a shape with
+/// device-space `bounds` drawn into a pixmap of `size`. See `Pattern::minified_level`.
+fn minified_level(paint: &Paint, bounds: Rect, size: IntSize) -> Option<(Pixmap, Transform)> {
+    if !matches!(paint.shader, Shader::Pattern(_)) {
+        return None;
+    }
+    // Antialiasing and hairline caps reach a pixel or so past the bounds.
+    let pixmap = Rect::from_xywh(0.0, 0.0, size.width() as f32, size.height() as f32)?;
+    let region = bounds.outset(2.0, 2.0)?.intersect(&pixmap)?;
+    paint.shader.minified_level(paint.colorspace, region)
 }
 
 fn treat_as_hairline(paint: &Paint, stroke: &Stroke, mut ts: Transform) -> Option<f32> {

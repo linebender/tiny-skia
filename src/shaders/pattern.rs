@@ -6,8 +6,9 @@
 
 use tiny_skia_path::NormalizedF32;
 
-use crate::{BlendMode, ColorSpace, PixmapRef, Shader, SpreadMode, Transform};
+use crate::{BlendMode, ColorSpace, Pixmap, PixmapRef, Rect, Shader, SpreadMode, Transform};
 
+use super::resample;
 use crate::pipeline;
 use crate::pipeline::RasterPipelineBuilder;
 
@@ -62,15 +63,43 @@ impl Default for PixmapPaint {
 ///
 /// Essentially a `SkImageShader`.
 ///
-/// Unlike Skia, we do not support FilterQuality::Medium, because it involves
-/// mipmap generation, which adds too much complexity.
-#[derive(Clone, PartialEq, Debug)]
+/// When a `Bilinear` or `Bicubic` pattern is drawn at less than half its size,
+/// its pixmap is first area-averaged down to twice the size it is drawn at, the
+/// job Skia's mipmaps do. Without that, the sampler only reads the few source
+/// pixels around each sample point and skips the rest, so the image aliases.
+#[derive(Clone)]
 pub struct Pattern<'a> {
     pub(crate) pixmap: PixmapRef<'a>,
     quality: FilterQuality,
     spread_mode: SpreadMode,
     pub(crate) opacity: NormalizedF32,
     pub(crate) transform: Transform,
+    /// Whether `pixmap` is a level resampled by `minified_level`, which must
+    /// not be resampled again.
+    resampled: bool,
+}
+
+// Written out to leave `resampled`, an internal detail, out of both.
+impl PartialEq for Pattern<'_> {
+    fn eq(&self, other: &Self) -> bool {
+        self.pixmap == other.pixmap
+            && self.quality == other.quality
+            && self.spread_mode == other.spread_mode
+            && self.opacity == other.opacity
+            && self.transform == other.transform
+    }
+}
+
+impl core::fmt::Debug for Pattern<'_> {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.debug_struct("Pattern")
+            .field("pixmap", &self.pixmap)
+            .field("quality", &self.quality)
+            .field("spread_mode", &self.spread_mode)
+            .field("opacity", &self.opacity)
+            .field("transform", &self.transform)
+            .finish()
+    }
 }
 
 impl<'a> Pattern<'a> {
@@ -91,7 +120,42 @@ impl<'a> Pattern<'a> {
             quality,
             opacity: NormalizedF32::new_clamped(opacity),
             transform,
+            resampled: false,
         })
+    }
+
+    /// Returns a copy of this pattern sampling `pixmap`, a resampled level from
+    /// `minified_level`, with `transform` instead.
+    pub(crate) fn with_pixmap<'b>(
+        &self,
+        pixmap: PixmapRef<'b>,
+        transform: Transform,
+    ) -> Pattern<'b> {
+        Pattern {
+            pixmap,
+            quality: self.quality,
+            spread_mode: self.spread_mode,
+            opacity: self.opacity,
+            transform,
+            resampled: true,
+        }
+    }
+
+    /// Resamples this pattern's pixmap if it is drawn minified, so that the
+    /// sampler does not skip source pixels. See the `resample` module.
+    ///
+    /// `region` is the device-space area that can be drawn and `cs` the
+    /// paint's color space. Returns the resampled pixmap and the transform to draw it
+    /// with, to pass to `with_pixmap`.
+    pub(crate) fn minified_level(
+        &self,
+        cs: ColorSpace,
+        region: Rect,
+    ) -> Option<(Pixmap, Transform)> {
+        if self.quality == FilterQuality::Nearest || self.resampled {
+            return None;
+        }
+        resample::minify(self.pixmap, self.transform, self.spread_mode, cs, region)
     }
 
     pub(crate) fn push_stages(&self, cs: ColorSpace, p: &mut RasterPipelineBuilder) -> bool {
@@ -121,8 +185,6 @@ impl<'a> Pattern<'a> {
                 }
             }
         }
-
-        // TODO: minimizing scale via mipmap
 
         match quality {
             FilterQuality::Nearest => {
