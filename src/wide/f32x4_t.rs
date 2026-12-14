@@ -55,7 +55,13 @@ impl Default for f32x4 {
 
 impl f32x4 {
     pub fn splat(n: f32) -> Self {
-        Self::from([n, n, n, n])
+        cfg_if::cfg_if! {
+            if #[cfg(all(feature = "simd", target_arch = "aarch64", target_feature = "neon"))] {
+                Self(unsafe { vdupq_n_f32(n) })
+            } else {
+                Self::from([n, n, n, n])
+            }
+        }
     }
 
     pub fn floor(self) -> Self {

@@ -39,7 +39,13 @@ impl Default for i32x8 {
 
 impl i32x8 {
     pub fn splat(n: i32) -> Self {
-        cast([n, n, n, n, n, n, n, n])
+        cfg_if::cfg_if! {
+            if #[cfg(all(feature = "simd", target_feature = "avx2"))] {
+                cast([n, n, n, n, n, n, n, n])
+            } else {
+                Self(i32x4::splat(n), i32x4::splat(n))
+            }
+        }
     }
 
     pub fn blend(self, t: Self, f: Self) -> Self {

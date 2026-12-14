@@ -39,7 +39,13 @@ impl Default for f32x8 {
 
 impl f32x8 {
     pub fn splat(n: f32) -> Self {
-        cast([n, n, n, n, n, n, n, n])
+        cfg_if::cfg_if! {
+            if #[cfg(all(feature = "simd", target_feature = "avx"))] {
+                cast([n, n, n, n, n, n, n, n])
+            } else {
+                Self(f32x4::splat(n), f32x4::splat(n))
+            }
+        }
     }
 
     pub fn floor(self) -> Self {

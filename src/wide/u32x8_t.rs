@@ -39,7 +39,13 @@ impl Default for u32x8 {
 
 impl u32x8 {
     pub fn splat(n: u32) -> Self {
-        bytemuck::cast([n, n, n, n, n, n, n, n])
+        cfg_if::cfg_if! {
+            if #[cfg(all(feature = "simd", target_feature = "avx2"))] {
+                bytemuck::cast([n, n, n, n, n, n, n, n])
+            } else {
+                Self(u32x4::splat(n), u32x4::splat(n))
+            }
+        }
     }
 
     pub fn to_i32x8_bitcast(self) -> i32x8 {

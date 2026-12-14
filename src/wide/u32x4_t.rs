@@ -49,7 +49,13 @@ impl Default for u32x4 {
 
 impl u32x4 {
     pub fn splat(n: u32) -> Self {
-        bytemuck::cast([n, n, n, n])
+        cfg_if::cfg_if! {
+            if #[cfg(all(feature = "simd", target_arch = "aarch64", target_feature = "neon"))] {
+                Self(unsafe { vdupq_n_u32(n) })
+            } else {
+                bytemuck::cast([n, n, n, n])
+            }
+        }
     }
 
     // unused when AVX is available
