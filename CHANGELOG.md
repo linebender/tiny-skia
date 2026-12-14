@@ -5,6 +5,12 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/)
 and this project adheres to [Semantic Versioning](http://semver.org/).
 
 ## [Unreleased]
+### Fixed
+- `Bilinear` and `Bicubic` patterns (and so `draw_pixmap` with those qualities)
+  no longer alias when drawn at less than half their size: the pixmap is first
+  area-averaged down, in the paint's linear color space. `Nearest`, and drawing
+  at half the size or more, are unchanged. Only the part of the pixmap under
+  the shape being drawn is resampled, for every spread mode.
 
 ## [0.12.0] - 2026-02-02
 ### Fixed

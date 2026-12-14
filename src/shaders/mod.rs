@@ -8,6 +8,7 @@ mod gradient;
 mod linear_gradient;
 mod pattern;
 mod radial_gradient;
+mod resample;
 mod sweep_gradient;
 
 use tiny_skia_path::{NormalizedF32, Scalar};
@@ -18,7 +19,7 @@ pub use pattern::{FilterQuality, Pattern, PixmapPaint};
 pub use radial_gradient::RadialGradient;
 pub use sweep_gradient::SweepGradient;
 
-use crate::{Color, ColorSpace, Transform};
+use crate::{Color, ColorSpace, Pixmap, Rect, Transform};
 
 use crate::pipeline::RasterPipelineBuilder;
 
@@ -89,6 +90,30 @@ impl Shader<'_> {
             Shader::RadialGradient(g) => g.push_stages(cs, p),
             Shader::SweepGradient(g) => g.push_stages(cs, p),
             Shader::Pattern(patt) => patt.push_stages(cs, p),
+        }
+    }
+
+    /// Resamples a minified pattern's pixmap for drawing inside `region`.
+    ///
+    /// See `Pattern::minified_level`; `with_level` makes the shader that samples it.
+    pub(crate) fn minified_level(
+        &self,
+        cs: ColorSpace,
+        region: Rect,
+    ) -> Option<(Pixmap, Transform)> {
+        match self {
+            Shader::Pattern(patt) => patt.minified_level(cs, region),
+            _ => None,
+        }
+    }
+
+    /// This shader sampling `level`, from `minified_level`, instead of its pixmap.
+    pub(crate) fn with_level<'b>(&self, level: &'b (Pixmap, Transform)) -> Option<Shader<'b>> {
+        match self {
+            Shader::Pattern(patt) => {
+                Some(Shader::Pattern(patt.with_pixmap(level.0.as_ref(), level.1)))
+            }
+            _ => None,
         }
     }
 
