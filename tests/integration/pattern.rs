@@ -314,7 +314,7 @@ fn minified_level_is_the_same_when_cropped_to_the_destination() {
     // a single pixel compared with drawing into a destination that sees it all.
     let mut src = Pixmap::new(1001, 777).unwrap();
     for (i, p) in src.pixels_mut().iter_mut().enumerate() {
-        let v = ((i * 7919) % 251) as u8;
+        let v = ((i as u64 * 7919) % 251) as u8;
         *p = PremultipliedColorU8::from_rgba(v / 2, v, v / 3, 255).unwrap();
     }
     let scale = 0.23;
@@ -431,7 +431,7 @@ fn minified_averages_in_the_paint_color_space() {
 fn noise(width: u32, height: u32) -> Pixmap {
     let mut src = Pixmap::new(width, height).unwrap();
     for (i, p) in src.pixels_mut().iter_mut().enumerate() {
-        let v = ((i * 7919) % 251) as u8;
+        let v = ((i as u64 * 7919) % 251) as u8;
         *p = PremultipliedColorU8::from_rgba(v / 2, v, v / 3, 255).unwrap();
     }
     src
