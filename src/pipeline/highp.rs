@@ -308,7 +308,7 @@ pub fn store_u8_tail(_: &mut Pipeline) {
 
 pub fn gather(p: &mut Pipeline) {
     let ix = gather_ix(p.pixmap_src, p.r, p.g);
-    load_8888(&p.pixmap_src.gather(ix), &mut p.r, &mut p.g, &mut p.b, &mut p.a);
+    load_8888_lanes(&p.pixmap_src.gather(ix), &mut p.r, &mut p.g, &mut p.b, &mut p.a);
 
     p.next_stage();
 }
@@ -879,7 +879,7 @@ fn sample(
     y = tile(y, ctx.spread_mode, pixmap.height() as f32, ctx.inv_height);
 
     let ix = gather_ix(pixmap, x, y);
-    load_8888(&pixmap.gather(ix), r, g, b, a);
+    load_8888_lanes(&pixmap.gather(ix), r, g, b, a);
 }
 
 #[inline(always)]
@@ -1241,8 +1241,52 @@ fn cond_to_mask(cond: u32x8) -> u32x8 {
     ])
 }
 
+// NEON: one deinterleaving load for the 8 pixels, then each channel widened
+// to f32 and scaled. The same arithmetic as below, lane by lane.
+#[cfg(all(feature = "simd", target_arch = "aarch64", target_feature = "neon"))]
 #[inline(always)]
 fn load_8888(
+    data: &[PremultipliedColorU8; STAGE_WIDTH],
+    r: &mut f32x8, g: &mut f32x8, b: &mut f32x8, a: &mut f32x8,
+) {
+    use core::arch::aarch64::*;
+
+    const FACTOR: f32 = 1.0 / 255.0;
+
+    #[inline(always)]
+    unsafe fn channel(c: uint8x8_t) -> f32x8 {
+        let c = vmovl_u8(c);
+        let lo = vcvtq_f32_u32(vmovl_u16(vget_low_u16(c)));
+        let hi = vcvtq_f32_u32(vmovl_high_u16(c));
+        let mut out = [0.0; 8];
+        vst1q_f32(out.as_mut_ptr(), vmulq_n_f32(lo, FACTOR));
+        vst1q_f32(out.as_mut_ptr().add(4), vmulq_n_f32(hi, FACTOR));
+        f32x8::from(out)
+    }
+
+    // SAFETY: `data` is 8 pixels of 4 bytes, exactly what `vld4_u8` reads.
+    unsafe {
+        let px = vld4_u8(data.as_ptr().cast());
+        *r = channel(px.0);
+        *g = channel(px.1);
+        *b = channel(px.2);
+        *a = channel(px.3);
+    }
+}
+
+#[cfg(not(all(feature = "simd", target_arch = "aarch64", target_feature = "neon")))]
+#[inline(always)]
+fn load_8888(
+    data: &[PremultipliedColorU8; STAGE_WIDTH],
+    r: &mut f32x8, g: &mut f32x8, b: &mut f32x8, a: &mut f32x8,
+) {
+    load_8888_lanes(data, r, g, b, a);
+}
+
+// Gathered pixels are loaded this way even with NEON: they were just written
+// one at a time, and a wide load of them would wait for those writes.
+#[inline(always)]
+fn load_8888_lanes(
     data: &[PremultipliedColorU8; STAGE_WIDTH],
     r: &mut f32x8, g: &mut f32x8, b: &mut f32x8, a: &mut f32x8,
 ) {
@@ -1291,6 +1335,32 @@ fn load_8888_tail(
     load_8888(&tmp, r, g, b, a);
 }
 
+// NEON: each channel narrowed to bytes (truncating, like `as u8` below), then
+// one interleaving store for the 8 pixels.
+#[cfg(all(feature = "simd", target_arch = "aarch64", target_feature = "neon"))]
+#[inline(always)]
+fn store_8888(
+    r: &f32x8, g: &f32x8, b: &f32x8, a: &f32x8,
+    data: &mut [PremultipliedColorU8; STAGE_WIDTH],
+) {
+    use core::arch::aarch64::*;
+
+    #[inline(always)]
+    unsafe fn channel(v: &f32x8) -> uint8x8_t {
+        let v: [i32; 8] = unnorm(v).into();
+        let lo = vmovn_s32(vld1q_s32(v.as_ptr()));
+        let hi = vmovn_s32(vld1q_s32(v.as_ptr().add(4)));
+        vmovn_u16(vreinterpretq_u16_s16(vcombine_s16(lo, hi)))
+    }
+
+    // SAFETY: `data` is 8 pixels of 4 bytes, exactly what `vst4_u8` writes.
+    unsafe {
+        let px = uint8x8x4_t(channel(r), channel(g), channel(b), channel(a));
+        vst4_u8(data.as_mut_ptr().cast(), px);
+    }
+}
+
+#[cfg(not(all(feature = "simd", target_arch = "aarch64", target_feature = "neon")))]
 #[inline(always)]
 fn store_8888(
     r: &f32x8, g: &f32x8, b: &f32x8, a: &f32x8,

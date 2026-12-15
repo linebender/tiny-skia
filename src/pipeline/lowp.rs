@@ -737,6 +737,34 @@ pub fn null_fn(_: &mut Pipeline) {
     // Just for unsupported functions in STAGES.
 }
 
+// NEON: one deinterleaving load for the 16 pixels, then each channel widened
+// to u16.
+#[cfg(all(feature = "simd", target_arch = "aarch64", target_feature = "neon"))]
+#[inline(always)]
+fn load_8888(
+    data: &[PremultipliedColorU8; STAGE_WIDTH],
+    r: &mut u16x16, g: &mut u16x16, b: &mut u16x16, a: &mut u16x16,
+) {
+    use core::arch::aarch64::*;
+
+    #[inline(always)]
+    unsafe fn channel(c: uint8x16_t, out: &mut u16x16) {
+        vst1q_u16(out.0.as_mut_ptr(), vmovl_u8(vget_low_u8(c)));
+        vst1q_u16(out.0.as_mut_ptr().add(8), vmovl_high_u8(c));
+    }
+
+    // SAFETY: `data` is 16 pixels of 4 bytes, exactly what `vld4q_u8` reads,
+    // and each `u16x16` holds the 16 lanes written to it.
+    unsafe {
+        let px = vld4q_u8(data.as_ptr().cast());
+        channel(px.0, r);
+        channel(px.1, g);
+        channel(px.2, b);
+        channel(px.3, a);
+    }
+}
+
+#[cfg(not(all(feature = "simd", target_arch = "aarch64", target_feature = "neon")))]
 #[inline(always)]
 fn load_8888(
     data: &[PremultipliedColorU8; STAGE_WIDTH],
@@ -783,6 +811,31 @@ fn load_8888_tail(
     load_8888(&tmp, r, g, b, a);
 }
 
+// NEON: each channel narrowed to bytes (truncating, like `as u8` below), then
+// one interleaving store for the 16 pixels.
+#[cfg(all(feature = "simd", target_arch = "aarch64", target_feature = "neon"))]
+#[inline(always)]
+fn store_8888(
+    r: &u16x16, g: &u16x16, b: &u16x16, a: &u16x16,
+    data: &mut [PremultipliedColorU8; STAGE_WIDTH],
+) {
+    use core::arch::aarch64::*;
+
+    #[inline(always)]
+    unsafe fn channel(v: &u16x16) -> uint8x16_t {
+        let v = v.as_slice();
+        let lo = vmovn_u16(vld1q_u16(v.as_ptr()));
+        vmovn_high_u16(lo, vld1q_u16(v.as_ptr().add(8)))
+    }
+
+    // SAFETY: `data` is 16 pixels of 4 bytes, exactly what `vst4q_u8` writes.
+    unsafe {
+        let px = uint8x16x4_t(channel(r), channel(g), channel(b), channel(a));
+        vst4q_u8(data.as_mut_ptr().cast(), px);
+    }
+}
+
+#[cfg(not(all(feature = "simd", target_arch = "aarch64", target_feature = "neon")))]
 #[inline(always)]
 fn store_8888(
     r: &u16x16, g: &u16x16, b: &u16x16, a: &u16x16,
