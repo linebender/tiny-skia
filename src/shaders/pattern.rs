@@ -109,17 +109,10 @@ impl<'a> Pattern<'a> {
 
         let mut quality = self.quality;
 
-        if ts.is_identity() || ts.is_translate() {
+        let is_integer_translate =
+            ts.is_translate() && ts.tx == ts.tx.trunc() && ts.ty == ts.ty.trunc();
+        if ts.is_identity() || is_integer_translate {
             quality = FilterQuality::Nearest;
-        }
-
-        if quality == FilterQuality::Bilinear {
-            if ts.is_translate() {
-                if ts.tx == ts.tx.trunc() && ts.ty == ts.ty.trunc() {
-                    // When the matrix is just an integer translate, bilerp == nearest neighbor.
-                    quality = FilterQuality::Nearest;
-                }
-            }
         }
 
         // TODO: minimizing scale via mipmap
