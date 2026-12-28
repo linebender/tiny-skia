@@ -251,3 +251,30 @@ fn filter_bicubic() {
     let expected = Pixmap::load_png("tests/images/pattern/filter-bicubic.png").unwrap();
     assert_eq!(pixmap, expected);
 }
+
+#[test]
+fn filter_bilinear_fractional_translate() {
+    let mut src = Pixmap::new(2, 1).unwrap();
+    src.pixels_mut()[0] = ColorU8::from_rgba(0, 0, 0, 255).premultiply();
+    src.pixels_mut()[1] = ColorU8::from_rgba(255, 255, 255, 255).premultiply();
+
+    let mut paint = Paint::default();
+    paint.anti_alias = false;
+    paint.shader = Pattern::new(
+        src.as_ref(),
+        SpreadMode::Pad,
+        FilterQuality::Bilinear,
+        1.0,
+        Transform::from_translate(0.5, 0.0),
+    );
+
+    let rect = Rect::from_xywh(0.0, 0.0, 2.0, 1.0).unwrap();
+    let mut pixmap = Pixmap::new(2, 1).unwrap();
+    pixmap.fill_rect(rect, &paint, Transform::identity(), None);
+
+    // The second pixel samples halfway between black and white.
+    assert_eq!(
+        pixmap.pixel(1, 0).unwrap(),
+        ColorU8::from_rgba(128, 128, 128, 255).premultiply()
+    );
+}
